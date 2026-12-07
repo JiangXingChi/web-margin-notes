@@ -1,10 +1,10 @@
 ---
 name: "web-margin-notes"
 description: "生成可复用的「Word 式边注」批注网页（Flask + 原生 JS，无 npm），指向任意 markdown 文稿：作者划词写意见，代理人读 notes.json 逐条改稿并回写状态；作者可手动标「这段改完了」，下次打开自动跳过。触发语：做一个批注/标注工具、让作者在稿子上划词提意见、Word 里那种边注、批注后按意见改稿、标已改/段落审完、下次别再让我看这些段、annotate a markdown draft with margin comments、mark paragraphs as reviewed、read annotation feedback and revise。"
-version: 7.22
+version: 7.23
 license: MIT
 created: "2026-11-02"
-updated: "2026-11-19"
+updated: "2026-12-07"
 ---
 ## When to Use
 
@@ -52,6 +52,21 @@ KaTeX 随模板自带（`templates/static/vendor/katex/`，约 0.6 MB，离线�
 - 整段 `$$…$$` 渲染成公式，`\tag{12-1a}` 编号照常显示；原文放隐藏的 `.ptext.mathsrc`。公式是 KaTeX 渲染出来的，查不回原文偏移，所以**选公式只给整段意见**（v7.20 起划公式也弹按钮，标签写「＋ 本段意见」，编辑器头标 `P# · 公式（整段）`；此前选公式静默无按钮，作者以为坏了）；
 - 批注卡片引文里的 `$…$` 也渲染，不再露出 TeX。
 
+## 图题/图注（v7.23）
+
+图片段落里紧跟的 `<center>…</center>` 行（`Fig. 3　标题` + 说明文字）会被解析成 `caps` 数组，
+在页面里逐行居中显示、第一行加粗，**每一行都是一个独立的划词锚点**：
+
+- `app.py`：`<center>…</center>` 逐块去标签（`<b>`→`**` 交给 `strip_bold`），图片段后的剩余行进 `caps`；
+  整段只有居中行时 `center=true`（Abstract 这类标签整段居中）。
+- `app.js`：图段先放一个隐藏的 `.ptext.mediasrc`（图片 markdown 行 + `\n`），每个图注行再包一层
+  `<span class="ptext">`。各 `.ptext` 依序拼接必须**等于** `p.text`，否则图注里的批注偏移会整体错位。
+- 行尾那个 `\n` 只用于偏移对齐，靠 `.figcap .ptext{white-space:normal}` 抵消 `pre-wrap` 的假换行。
+- 图注里的批注用 `highlightCaption(text, paraNo, base)` 画：`base` 是该行在 `p.text` 里的起始偏移。
+
+**自测**：`chromium --headless=new --dump-dom <url>` 看 `figcap`/`mediasrc` 是否都在，
+再把某条图注批注 POST 上去、确认 `<mark class="hl">` 落在图注句子里、`anchor=exact`。
+
 ## Pitfalls
 
 - **图片路径相对 `media_root`**：`![](figures/x.png)` 由 `/media/<path>` 供给，根目录取 `config.json` 的 `media_root`（默认是文稿所在目录）。文稿若是从 `sections/` 合并到另一个目录的快照，`media_root` 必须指回源项目目录，否则图片 404。外部 http(s) 链接直接引用，不走本路由。
@@ -65,6 +80,8 @@ KaTeX 随模板自带（`templates/static/vendor/katex/`，约 0.6 MB，离线�
 - **Markdown 粗体必须先去标记**：`**词**` 原样渲染会露星号，且 DOM 偏移与引文对不上。`app.py` 的 `strip_bold()` 返回纯文本 + `bold` 区间，前后端统一用去标记文本算偏移。
 - **别用 `data-top=1e9` 表示"排到最底"**：浏览器会钳制成 33554432px，页面高度爆炸。`layoutCards()` 按 `(是否全文意见, top)` 两级排序。
 - **编辑批注时传 `para_anchor`/`quote_anchor`**，不能传 `para`/`quote`——后者是原始字段，传错会把句级批注写成全文批注。
+- **图题/图注必须各自是一个 `.ptext` 锚点**：若把 `p.caps` 用 `div.figcap` + `textContent` 直接画（实例里加过的图注渲染就是这样），选中图注时 `selectionInfo()` 找不到 `.ptext` → 不弹「＋批注」，作者以为坏了。做法：① 每行图注包一层 `<span class="ptext">`；② 图片 markdown 那几行放进隐藏的 `.ptext.mediasrc`（`display:none`，内容含分隔用的 `\n`），这样各 `.ptext` 的 textContent 依序拼起来才等于 `p.text`，偏移才对得上；③ 图注 span 用 `.doc .para .figcap .ptext{white-space:normal}` 抵消 `pre-wrap` 带来的假换行；④ 高亮要按「整段偏移 − 该行在图注里的起始偏移」换算，写完用无头 chromium `--dump-dom` 核对「各 ptext 拼接 == /api/doc 的 text」。
+- **反引号里的 `**` 会被当成粗体吃掉**：图注写 `` `**` `` 渲染出来只剩空串，星号含义全丢。锚点算法与 `strip_bold` 都以解析后的 `text` 为准，改解析会作废全部已有批注——别改解析，改写文案（如「图中星号依次表示 P < 0.05、< 0.01 与 < 0.001」）。
 - **改完服务代码必须重启**：`fuser -k <端口>/tcp` 后再起，否则测到的还是旧逻辑；静态文件走缓存时 `Ctrl+Shift+R`。
 - **行内公式别改 DOM 文本结构**：KaTeX 会把 `$…$` 换成自己的 span，正文偏移只能靠 `indexOf` 兜底；`highlightFragment` 仍按原文算，别拿渲染后的 `textContent` 做锚点。
 - **公式段别删原文**：`.mathbox` 只是渲染层，隐藏的 `.mathsrc` 必须保留原 TeX，否则 `offset` 全乱；KaTeX 只对「整段是 $$…$$」生效，别对行内 `$…$` 用，否则选区偏移算不准。

@@ -415,6 +415,19 @@ function highlightFragment(text, paraNo, bold) {
   return renderRich(text, bold || [], noteMarks.concat(changeMarks(p)));
 }
 
+/* 图注按「整段偏移 − 该行在图注里的起始偏移」换算后再画高亮，
+   否则图注里的批注颜色永远不出现（作者以为没生效） */
+function highlightCaption(capText, paraNo, base) {
+  const p = state.doc.paras[paraNo - 1] || { i: paraNo, text: "" };
+  const raw = markNotes(p)
+    .filter((n) => n.offset >= base - 1 && n.offset < base + capText.length)
+    .map((n) => ({ n, s: n.offset - base, e: n.offset - base + n.quote_anchor.length }))
+    .filter((x) => x.s >= 0 && x.e <= capText.length && x.e > x.s)
+    .sort((a, b) => a.s - b.s)
+    .map((x) => ({ ...x, id: x.n.id, anchor: x.n.anchor, status: x.n.status, text: x.n.text }));
+  return renderRich(capText, [], raw);
+}
+
 function renderDoc() {
   docEl.innerHTML = "";
   const list = state.mode === "focus"
@@ -425,7 +438,8 @@ function renderDoc() {
   for (const p of list) {
     const isCur = state.mode !== "focus" || p.i === state.cur;
     const el = document.createElement("div");     // div：内部要插行内卡片
-    el.className = "para" + (state.mode === "focus" ? (isCur ? " cur" : " ctx") : "");
+    el.className = "para" + (state.mode === "focus" ? (isCur ? " cur" : " ctx") : "")
+      + (p.center ? " centerline" : "");
     el.dataset.i = p.i;
     const no = document.createElement("span");
     no.className = "pno";
@@ -449,7 +463,7 @@ function renderDoc() {
     const inline = mine.filter((n) => n.quote_anchor && n.anchor !== "orphan");
     const whole = mine.filter((n) => !n.quote_anchor || n.anchor === "orphan");
 
-    if (p.figure) {
+    if (p.media && p.media.length) {
       const tx = document.createElement("span");
       tx.className = "ptext";
       const box = document.createElement("div");
@@ -472,6 +486,29 @@ function renderDoc() {
       if (!isCur) box.onclick = () => gotoPara(p.i);
       tx.appendChild(box);
       el.append(tx);
+      // 隐藏的原文行：图片 markdown 行，用于把图注选区换算回 p.text 上的偏移
+      const lines = (p.text || "").split("\n");
+      const nMedia = p.media.length;
+      const src = document.createElement("span");
+      src.className = "ptext mediasrc";
+      src.textContent = lines.slice(0, nMedia).join("\n") + "\n";
+      el.append(src);
+      // 图题 / 图注：parser 已把 <center> 去掉，逐行居中显示，第一行（Fig. N）加粗
+      const caps = p.caps || [];
+      let capBase = lines.slice(0, nMedia).join("\n").length + 1;
+      caps.forEach((cap, k) => {
+        const d = document.createElement("div");
+        d.className = "figcap" + (/^Fig[.\s]/.test(cap) ? " figtitle" : "");
+        const sp = document.createElement("span");   // 能做划词批注的锚点
+        sp.className = "ptext";
+        const shown = cap + (k < caps.length - 1 ? "\n" : "");
+        if (isCur) sp.append(highlightCaption(shown, p.i, capBase));
+        else sp.textContent = shown;
+        d.append(sp);
+        el.append(d);
+        capBase += cap.length + 1;
+      });
+      for (const n of inline) { el.append(inlineCard(n)); rendered.add(n.id); shownNotes++; }
     } else if (p.head || p.table) {
       const tx = document.createElement("span");
       tx.className = "ptext";

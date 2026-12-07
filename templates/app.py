@@ -165,10 +165,24 @@ def parse_doc():
         if mh:
             head = len(mh.group(1))
             body_raw = raw[mh.end():]
+        # <center>…</center> 这类居中行（Abstract 标签、图题、图注）：**逐块**去标签，
+        # <b> 换成 ** 交给 strip_bold。整段都是居中行→center（整段居中显示）；
+        # 图片段后面的居中行→caps（图下方逐行居中的图题/图注）。
+        # 只按整段 fullmatch 会让「图题+图注」两行留下半截标签，页面上露出 </center>。
+        cn_hits = []
+        def _cn(m):
+            cn_hits.append(1)
+            return re.sub(r"</?b>", "**", m.group(1))
+        body_raw = re.sub(r"<center>([\s\S]*?)</center>", _cn, body_raw)
         text, bold = strip_bold(body_raw)
         media, fig_only = _media_of(body_raw, text)
+        cap_lines = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)", "", text).strip()
+        caps = [] if not media else [ln.strip() for ln in cap_lines.split("\n") if ln.strip()]
+        # 整段是不是「只有居中行」：拿原始 raw 去掉所有 <center>…</center> 后看还剩不剩东西
+        outside = re.sub(r"<center>[\s\S]*?</center>", "", raw).strip()
         paras.append({"i": n + 1, "text": text, "bold": bold, "chars": cjk(text),
-                      "head": head,
+                      "head": head, "center": bool(cn_hits) and not outside and not media,
+                      "caps": caps,
                       "phash": hashlib.sha1(text.encode("utf-8")).hexdigest()[:8],
                       "media": media, "figure": bool(fig_only and media),
                       "table": _is_table(text)})

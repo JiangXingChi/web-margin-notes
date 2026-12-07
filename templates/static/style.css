@@ -196,6 +196,16 @@ kbd{font:11px/1 ui-monospace,monospace;padding:2px 4px;border:1px solid var(--li
 .card.composer{position:fixed;background:var(--card);box-shadow:0 10px 34px rgba(0,0,0,.22);
   border-left:3px solid var(--accent)}
 .doc .para .ptext{white-space:pre-wrap}
+/* 居中段（Abstract 标签、图题图注）：整段居中，颜色与正文一致 */
+.doc .para.centerline .ptext{display:block;text-align:center}
+.doc .para.centerline .ptext{color:var(--fg)}
+/* 图题 / 图注：图片下方逐行居中，第一行（Fig. N）加粗 */
+.doc .para .figcap{display:block;text-align:center;font-size:calc(13px * var(--fs,1));
+  line-height:1.7;color:var(--fg);margin:2px 0}
+.doc .para .figcap.figtitle{font-weight:600}
+/* 图注可划词批注：每行一个 .ptext 锚点；换行符只用于偏移对齐，不产生视觉换行 */
+.doc .para .figcap .ptext{white-space:normal}
+.doc .para .ptext.mediasrc{display:none}
 /* 行内卡片压缩（v7.1） */
 .card.inline{padding:6px 10px;border-radius:7px}
 .card.inline .head{margin-bottom:2px;font-size:calc(10.5px * var(--fs,1));gap:5px}
