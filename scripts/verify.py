@@ -159,7 +159,7 @@ def main(argv):
                     # 轮次分层（v7.25）：有 round 数据就必须能分出「最新 vs 旧」
                     if max_round:
                         print(f"轮次：最新 {r['newm']} 处 / 旧 {r['oldm']} 处"
-                              f"　地图橙点 {r['dots']} 段　图例「{r['legend']}」")
+                              f"　地图最新轮标记 {r['dots']} 段　图例「{r['legend']}」")
                         if not r["legend"] or f"第 {max_round:g} 轮" not in r["legend"]:
                             problems.append(f"统计行缺少「第 {max_round:g} 轮」轮次图例：{r['legend']!r}")
                         # 逐段模式下当前段可能本来就没有改动，0 处不算错，只在打印里看

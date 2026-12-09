@@ -159,10 +159,6 @@ kbd{font:11px/1 ui-monospace,monospace;padding:2px 4px;border:1px solid var(--li
 .cell.cur{outline:2px solid var(--accent);outline-offset:1px}
 .cell.rev{background:color-mix(in srgb,#16a34a 32%,transparent);border-color:#16a34a;color:#14532d;font-weight:700}
 .cell.revstale{outline:1px dashed #b45309;color:#b45309}
-/* 最新一轮改过的段：地图格右下角橙点，扫一眼就知道这次动了哪几段 */
-.cell.newr{position:relative}
-.cell.newr::after{content:"";position:absolute;right:1px;bottom:1px;width:5px;height:5px;
-  border-radius:50%;background:#ea580c}
 .mapinfo{flex:1 1 100%;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
   font:11.5px/1.4 system-ui,sans-serif;color:var(--dim)}
 .mapinfo b{font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
