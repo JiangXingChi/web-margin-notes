@@ -45,6 +45,61 @@ function markRead(i, val = true) {
 function isReviewed(i) { return state.review[i]?.state === "done"; }
 /* 批注不再有「已处理」状态：代理回过 reply 就算改过，卡片只留编辑/删除 */
 function isFixed(n) { return !!(n.reply && n.reply.trim()); }
+
+/* 轮次分层（v7.25）：最新一轮的改动醒目（橙红），更早的轮次淡化（灰线），
+   作者一眼就能看出「这次改了什么」，不用逐段翻改稿记录。 */
+function roundNo(r) {                 // 旧数据里 round 可能是字符串，统一成数字
+  const v = Number(r);
+  return Number.isFinite(v) ? v : 0;
+}
+let _maxRound = null;            // 缓存：reload() 时清空（state.notes/changes 只在 reload 里整体替换）
+function maxRound() {
+  if (_maxRound !== null) return _maxRound;
+  let m = 0;
+  for (const n of state.notes || []) m = Math.max(m, roundNo(n.round));
+  for (const c of state.changes || []) m = Math.max(m, roundNo(c.round));
+  return (_maxRound = m);
+}
+function isLatestRound(r) {
+  const m = maxRound();
+  return !!m && roundNo(r) >= m;
+}
+function roundClass(r) {
+  const m = maxRound();
+  if (!m || !roundNo(r)) return "";
+  return roundNo(r) >= m ? " new" : " old";
+}
+/* 上次停在哪一段：记在 localStorage（按文稿路径区分），刷新后回到原处，
+   不让作者每次都从头翻。仅用于「翻到哪」，不承担「这段看过没有」的判定。 */
+function curKey() {
+  const id = (state.doc && state.doc.path) || location.pathname;
+  return "wmn:cur:" + id;
+}
+function saveCur(i) {
+  if (i > 0) localStorage.setItem(curKey(), String(i));
+}
+function savedCur() {
+  const v = parseInt(localStorage.getItem(curKey()), 10);
+  return v > 0 ? v : 0;
+}
+function newestNotePara() {
+  const list = (state.notes || [])
+    .filter((n) => n.para_anchor && n.anchor !== "orphan")
+    .sort((a, b) => String(b.updatedAt || b.createdAt || "")
+      .localeCompare(String(a.updatedAt || a.createdAt || "")));
+  return list.length ? list[0].para_anchor : 0;
+}
+function hashPara() {                    // 支持直接开 http://…/#p12
+  const m = location.hash.match(/^#p(\d+)$/i);
+  return m ? parseInt(m[1], 10) : 0;
+}
+/* 起跳段：URL 锚点 > 上次停留 > 最新批注所在段 > 第一个未审段 > 首段 */
+function startPara(list) {
+  const want = hashPara() || savedCur() || newestNotePara();
+  if (want && list.some((p) => p.i === want)) return want;
+  const first = firstUnreviewed(list);
+  return first ? first.i : (list[0] ? list[0].i : 1);
+}
 function firstUnreviewed(list) { return list.find((p) => !isReviewed(p.i)); }
 function isStale(i) { return state.review[i]?.state === "stale"; }
 
@@ -132,11 +187,14 @@ function renderMap() {
   const map = $("#map");
   const mapinfo = $("#mapinfo");
   map.innerHTML = "";
-  const cntBy = new Map(), fixedBy = new Set();
+  const cntBy = new Map(), fixedBy = new Set(), newBy = new Set();
+  const mr = maxRound();
   for (const n of state.notes) {
     cntBy.set(n.para_anchor, (cntBy.get(n.para_anchor) || 0) + 1);
     if (isFixed(n)) fixedBy.add(n.para_anchor);
+    if (mr && isFixed(n) && roundNo(n.round) >= mr) newBy.add(n.para_anchor);
   }
+  for (const c of state.changes || []) if (mr && roundNo(c.round) >= mr) newBy.add(c.para);
   for (const p of state.doc.paras) {
     const b = document.createElement("button");
     b.className = "cell";
@@ -146,6 +204,7 @@ function renderMap() {
       + (isReviewed(p.i) ? "　已审阅" : isStale(p.i) ? "　需重审" : "");
     if (cnt) b.classList.add("has");
     if (fixedBy.has(p.i)) b.classList.add("fixed");
+    if (newBy.has(p.i)) { b.classList.add("newr"); b.title += "　最新一轮改过"; }
     if (state.read.has(p.i)) b.classList.add("read");
     b.classList.toggle("todo", fixedBy.has(p.i) && !isReviewed(p.i));
     if (isReviewed(p.i)) b.classList.add("rev");
@@ -168,7 +227,10 @@ function renderMap() {
     + `<span class="sep"></span>`
     + `<span>未回复 <b>${open}</b></span>`
     + `<span>已回复 <b>${fixed}</b></span>`
-    + (orphan ? `<span>失效 <b>${orphan}</b></span>` : "");
+    + (orphan ? `<span>失效 <b>${orphan}</b></span>` : "")
+    // 轮次图例：橙＝最新一轮改动，灰线＝更早的改动
+    + (maxRound() ? `<span class="legend">第 ${maxRound()} 轮：<i class="lg-new">最新改动</i>`
+        + `<i class="lg-old">更早改动</i></span>` : "");
 }
 
 /* 顶栏会换行，高度随窗口变；地图栏的 sticky 位置要跟着顶栏实际高度走 */
@@ -182,6 +244,7 @@ function gotoPara(i, opts = {}) {
   i = Math.min(total, Math.max(1, i));
   if (state.mode === "focus" && opts.markRead !== false && state.cur !== i) markRead(state.cur);
   state.cur = i;
+  saveCur(i);                            // 刷新后回到这一段
   if (state.mode !== "focus") {
     const el = $(`.para[data-i="${i}"]`, docEl);
     if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -369,7 +432,9 @@ function renderRich(text, bold, marks) {
     for (const mk of covering) {
       const el = document.createElement("mark");
       el.className = "hl" + (mk.anchor === "fuzzy" ? " fuzzy" : "")
-        + (mk.status === "done" ? " done" : "") + (mk.status === "chg" ? " chg" : "");
+        + (mk.status === "done" ? " done" : "") + (mk.status === "chg" ? " chg" : "")
+        // 轮次分层只加在「已经改过」的标记上；未回复的批注保持暖黄，不被淡化
+        + (mk.status === "done" || mk.status === "chg" ? roundClass(mk.round) : "");
       el.dataset.id = mk.id;
       el.title = mk.text || "";
       el.appendChild(node);
@@ -386,12 +451,13 @@ function renderRich(text, bold, marks) {
 }
 
 /* 高亮用的批注集合：当前筛选内的 + 「已回复但这段还没标审阅」的。
-   后者不看筛选，保证作者总能顺着颜色找到刚改过的句子。 */
+   后者不看筛选、也不看轮次（v7.25：旧轮淡灰显示，作者要比对前后两轮），
+   保证作者总能顺着颜色找到改过的句子。 */
 function markNotes(p) {
   return state.notes.filter((n) => {
     if (n.para_anchor !== p.i || !n.quote_anchor || n.anchor === "orphan") return false;
     if (visible(n)) return true;
-    return isFixed(n) && n.hl && !isReviewed(p.i);
+    return isFixed(n) && !isReviewed(p.i);
   });
 }
 
@@ -413,14 +479,17 @@ function changeMarks(p) {
 }
 
 function changeLine(p) {
-  const list = (state.changes || []).filter((c) => c.para === p.i && c.after);
+  const list = (state.changes || []).filter((c) => c.para === p.i && c.after)
+    .slice().sort((a, b) => roundNo(b.round) - roundNo(a.round));   // 最新的排最上面
   if (!list.length) return null;
   const box = document.createElement("div");
   box.className = "chgline";
   for (const c of list) {
     const row = document.createElement("div");
-    row.className = "chgrow";
+    const isNew = isLatestRound(c.round);
+    row.className = "chgrow" + (isNew ? " new" : " old");
     row.innerHTML = `<span class="chgwho">第 ${c.round || "?"} 轮</span>`
+      + (isNew ? `<span class="chgnew">最新</span>` : "")
       + `<s>${esc(c.before || "—")}</s><span class="arrow">→</span><b>${esc(c.after)}</b>`
       + (c.why ? `<span class="chgwhy">（${esc(c.why)}）</span>` : "");
     box.appendChild(row);
@@ -436,6 +505,7 @@ function highlightFragment(text, paraNo, bold) {
     .sort((a, b) => a.s - b.s);
   const noteMarks = marks.map((m) => ({
     ...m, id: m.n.id, anchor: m.n.anchor, status: m.n.status, text: m.n.text,
+    round: m.n.round,
   }));
   return renderRich(text, bold || [], noteMarks.concat(changeMarks(p)));
 }
@@ -449,7 +519,8 @@ function highlightCaption(capText, paraNo, base) {
     .map((n) => ({ n, s: n.offset - base, e: n.offset - base + n.quote_anchor.length }))
     .filter((x) => x.s >= 0 && x.e <= capText.length && x.e > x.s)
     .sort((a, b) => a.s - b.s)
-    .map((x) => ({ ...x, id: x.n.id, anchor: x.n.anchor, status: x.n.status, text: x.n.text }));
+    .map((x) => ({ ...x, id: x.n.id, anchor: x.n.anchor, status: x.n.status, text: x.n.text,
+                   round: x.n.round }));
   return renderRich(capText, [], raw);
 }
 
@@ -562,6 +633,7 @@ function renderDoc() {
       const marks = markNotes(p).map((n) => ({
         n, s: n.offset, e: n.offset + (n.quote_anchor || "").length,
         id: n.id, anchor: n.anchor, status: isFixed(n) ? "done" : "open", text: n.text,
+        round: n.round,          // 段落内联卡片这条路径也要带上轮次，否则标回蓝色
       })).map((m) => ({ ...m, e: Math.min(m.e, p.text.length) }))
         .filter((m) => m.e > m.s && m.s >= 0)
         .concat(changeMarks(p));
@@ -655,7 +727,9 @@ function visible(n) {
 
 function cardEl(n) {
   const c = document.createElement("div");
-  c.className = "card" + (isFixed(n) ? " done" : "") + (n.anchor === "orphan" ? " orphan" : "");
+  const isNew = isLatestRound(n.round);
+  c.className = "card" + (isFixed(n) ? " done" : "") + (n.anchor === "orphan" ? " orphan" : "")
+    + (isNew && isFixed(n) ? " rndnew" : "");
   c.dataset.id = n.id;
   c.tabIndex = 0;
   const quote = n.quote_anchor || "";
@@ -664,6 +738,7 @@ function cardEl(n) {
     <div class="head">
       <span class="who">${head}</span>
       ${quote ? `<span>· 引文</span>` : `<span>· ${n.para_anchor ? "整段" : "全文"}</span>`}
+      ${n.round ? `<span class="rnd${isNew ? " new" : ""}">${isNew ? "最新 " : ""}第${n.round}轮</span>` : ""}
       <span class="acts">
         <button class="icon" data-a="edit" title="编辑" aria-label="编辑">✎</button>
         <button class="icon" data-a="del" title="删除" aria-label="删除">×</button>
@@ -1020,6 +1095,7 @@ async function reload() {
   const firstLoad = !state.doc;
   const d = await api("/api/doc");
   state.doc = d;
+  _maxRound = null;              // 轮次缓存作废（v7.25）
   state.notes = d.notes;
   state.review = d.review || {};
   state.changes = d.changes || [];
@@ -1035,9 +1111,7 @@ async function reload() {
   state.mode = localStorage.getItem("wmn:mode") === "all" ? "all" : "focus";
   if (state.mode === "focus" && firstLoad) {
     // 打开页面自动跳过已标审阅的段，落在第一个未审阅段
-    const first = firstUnreviewed(d.paras)
-      || d.paras.find((p) => !state.read.has(p.i)) || d.paras[0];
-    state.cur = first ? first.i : 1;
+    state.cur = startPara(d.paras);
     const skipped = d.paras.filter((p) => isReviewed(p.i)).length;
     if (skipped) {
       const at = state.cur;

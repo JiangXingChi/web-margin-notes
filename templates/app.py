@@ -311,18 +311,31 @@ def relocate(note, paras):
     return para_no, 0, quote, "orphan"
 
 
-def decorate(doc, data):
+def _round_no(r):
+    """round 可能是字符串（旧数据 / 手写 changes.json），统一成数字再比大小。"""
+    try:
+        return float(r) if r not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def latest_round(data, changes=()):
+    """全稿最新一轮：批注与「无批注改动」都算，保证前后端口径一致（v7.25）。
+
+    旧版只看 notes，若最新一轮只有 changes（统一用词这类改动）就会误判上一轮为最新。
+    注意 changes 要显式传进来——`load_notes()` 里没有 changes 字段。
+    """
+    rounds = [r for r in (_round_no(n.get("round")) for n in data.get("notes", [])
+                          if is_fixed(n)) if r is not None]
+    rounds += [r for r in (_round_no(c.get("round")) for c in changes or [])
+               if r is not None]
+    return max(rounds) if rounds else None
+
+
+def decorate(doc, data, changes=None):
     paras = doc["paras"]
-    # 最新一轮：只给这一轮的改动标色，前几轮的旧改动不再标（作者要求）
-    rounds = []
-    for n in data.get("notes", []):
-        r = n.get("round")
-        if is_fixed(n) and r not in (None, ""):
-            try:
-                rounds.append(float(r))
-            except (TypeError, ValueError):
-                pass
-    latest_round = max(rounds) if rounds else None
+    # 最新一轮：正文里醒目显示，旧轮淡化（v7.25 前端按 is_latest 分两档上色）
+    latest = latest_round(data, load_changes().get("changes", []) if changes is None else changes)
     out = []
     for n in data["notes"]:
         n = dict(n)
@@ -333,12 +346,10 @@ def decorate(doc, data):
         n["offset"] = off
         n["quote_anchor"] = quote
         n["anchor"] = st
-        try:
-            nr = float(n.get("round")) if n.get("round") not in (None, "") else None
-        except (TypeError, ValueError):
-            nr = None
-        n["hl"] = (is_fixed(n)
-                   and (latest_round is None or nr == latest_round))
+        nr = _round_no(n.get("round"))
+        # is_latest：前端按它决定「橙（最新）/ 灰（更早）」；hl 保留给导出与旧前端
+        n["is_latest"] = bool(is_fixed(n) and nr is not None and nr == latest)
+        n["hl"] = n["is_latest"] or (is_fixed(n) and latest is None)
         text = paras[para - 1]["text"] if 1 <= para <= len(paras) else ""
         n["para_head"] = text[:16]
         out.append(n)
@@ -609,8 +620,10 @@ def api_export():
             lines.append("")
             cur = key
         flag = "（已回复）" if is_fixed(n) else ""
+        rn = _round_no(n.get("round"))
+        rnd = f"（第{rn:g}轮）" if rn is not None else ""
         tags = "·".join(n.get("tags") or []) or "—"
-        lines.append(f"- **{n['id']}** ［{tags}］{flag}")
+        lines.append(f"- **{n['id']}** ［{tags}］{rnd}{flag}")
         if n["quote_anchor"]:
             q = n["quote_anchor"].replace("\n", " ")
             lines.append(f"  > 「{q}」")

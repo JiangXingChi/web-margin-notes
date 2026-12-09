@@ -2,11 +2,14 @@
   --fs:1;                      /* 字号缩放：底栏 A− / A＋，5% 一档 */
   --bg:#fbfaf7; --fg:#1f2328; --dim:#6b7280; --line:#e5e2dc;
   --hl:#fde68a; --hl-on:#fcd34d; --hl-done:#dbeafe; --card:#ffffff; --accent:#b45309;
+  /* 轮次分层（v7.25）：最新一轮 vs 更早轮次 */
+  --hl-new:#ffe0b8; --hl-new-on:#ffcf94; --hl-new-line:#ea580c; --hl-old-line:#cfd6de;
   --orphan:#fdecea; --orphan-line:#e0a39c;
 }
 @media (prefers-color-scheme: dark){
   :root{ --bg:#16181c; --fg:#e8e6e3; --dim:#9aa1a9; --line:#2c3037;
          --hl:#5c4a12; --hl-on:#7a6316; --hl-done:#17324d; --hl-chg:#2c2447; --card:#1e2126; --accent:#e9a23b;
+         --hl-new:#5a3a12; --hl-new-on:#6f4a19; --hl-new-line:#fb923c; --hl-old-line:#5b6672;
          --orphan:#3a2320; --orphan-line:#7a4b45; }
 }
 *{box-sizing:border-box}
@@ -51,6 +54,19 @@ kbd{font:11px/1 ui-monospace,monospace;padding:2px 4px;border:1px solid var(--li
 .hl.done{color:inherit;font-weight:inherit;background:var(--hl-done);box-shadow:inset 0 -2px 0 #3b82f6}
 /* 无批注的改动（统一用词等）：浅紫，与批注改动的蓝块区分 */
 .hl.chg{color:inherit;font-weight:inherit;background:var(--hl-chg,#ede9fe);box-shadow:inset 0 -2px 0 #8b5cf6}
+/* 轮次分层（v7.25）：最新一轮醒目橙红，旧轮淡化灰线；写在类型色之后才能覆盖它们 */
+.hl.new{color:inherit;background:var(--hl-new);
+  box-shadow:inset 0 -3px 0 var(--hl-new-line);font-weight:700;border-radius:3px}
+.hl.new.on{background:var(--hl-new-on)}
+.hl.old{color:inherit;font-weight:inherit;background:transparent;
+  box-shadow:inset 0 -1px 0 var(--hl-old-line);opacity:.92}
+/* 点开旧轮标记时仍要有反馈，否则以为点不动 */
+.hl.old.on{background:color-mix(in srgb,var(--fg) 9%,transparent);opacity:1}
+.legend{display:inline-flex;align-items:center;gap:10px;margin-left:10px;
+  font:11px/1.6 system-ui,sans-serif;color:var(--dim)}
+.legend i{font-style:normal;padding:0 3px;border-radius:3px}
+.legend .lg-new{background:var(--hl-new);box-shadow:inset 0 -3px 0 var(--hl-new-line);font-weight:700}
+.legend .lg-old{box-shadow:inset 0 -1px 0 var(--hl-old-line)}
 .chgline{margin:3px 0 10px 44px;font-family:system-ui,sans-serif;font-size:calc(11.5px * var(--fs,1));
   color:var(--dim);line-height:1.6;border-left:2px solid #8b5cf6;padding:1px 0 1px 8px}
 .chgline .chgwho{color:#7c3aed;margin-right:6px;font-variant-numeric:tabular-nums}
@@ -58,6 +74,11 @@ kbd{font:11px/1 ui-monospace,monospace;padding:2px 4px;border:1px solid var(--li
 .chgline .arrow{margin:0 5px;opacity:.6}
 .chgline b{font-weight:600;color:var(--fg)}
 .chgline .chgwhy{opacity:.8}
+.chgline .chgrow.old{opacity:.6}
+.chgline .chgrow.new{font-weight:500}
+.chgline .chgnew{display:inline-block;margin:0 6px 0 -1px;padding:0 5px;border-radius:999px;
+  font:600 10px/1.5 system-ui,sans-serif;color:#fff;background:#ea580c;vertical-align:1px}
+.chgline:has(.chgrow.new){border-left-color:#ea580c}
 .ppin{background:color-mix(in srgb,var(--accent) 12%,transparent);border-bottom:1px solid var(--accent)}
 
 /* 边注列 */
@@ -67,6 +88,10 @@ kbd{font:11px/1 ui-monospace,monospace;padding:2px 4px;border:1px solid var(--li
   box-shadow:0 1px 2px rgba(0,0,0,.05);transition:box-shadow .15s,border-color .15s}
 .card.on{box-shadow:0 6px 20px rgba(0,0,0,.12);border-color:var(--accent)}
 .card.done{opacity:.62;border-left-color:#16a34a}
+.card.rndnew{opacity:1;border-left-color:#ea580c;box-shadow:0 1px 3px rgba(234,88,12,.18)}
+.card .rnd{font:11px/1.5 ui-monospace,monospace;color:var(--dim);
+  background:color-mix(in srgb,#94a3b8 12%,transparent);border-radius:999px;padding:0 6px}
+.card .rnd.new{color:#fff;background:#ea580c;font-weight:600}
 .card.done .quote em{background:var(--hl-done)}
 .card.orphan{border-left-color:var(--orphan-line);background:var(--orphan)}
 .card.empty{border-left-color:var(--line);opacity:.9}
@@ -134,6 +159,10 @@ kbd{font:11px/1 ui-monospace,monospace;padding:2px 4px;border:1px solid var(--li
 .cell.cur{outline:2px solid var(--accent);outline-offset:1px}
 .cell.rev{background:color-mix(in srgb,#16a34a 32%,transparent);border-color:#16a34a;color:#14532d;font-weight:700}
 .cell.revstale{outline:1px dashed #b45309;color:#b45309}
+/* 最新一轮改过的段：地图格右下角橙点，扫一眼就知道这次动了哪几段 */
+.cell.newr{position:relative}
+.cell.newr::after{content:"";position:absolute;right:1px;bottom:1px;width:5px;height:5px;
+  border-radius:50%;background:#ea580c}
 .mapinfo{flex:1 1 100%;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
   font:11.5px/1.4 system-ui,sans-serif;color:var(--dim)}
 .mapinfo b{font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
@@ -144,7 +173,7 @@ kbd{font:11px/1 ui-monospace,monospace;padding:2px 4px;border:1px solid var(--li
 .doc .para{transition:background .15s;margin-bottom:22px}
 .doc.focus .para{margin-bottom:26px}
 /* 已回复但未审阅：淡米底＋左侧橙边，提醒作者回看 */
-.doc .para.revised{background:color-mix(in srgb,#f59e0b 6%,#fff);box-shadow:inset 3px 0 0 #f59e0b}
+.doc .para.revised{background:color-mix(in srgb,#f59e0b 8%,var(--bg));box-shadow:inset 3px 0 0 #f59e0b}
 .doc .para.rev{background:color-mix(in srgb,#16a34a 5%,transparent);box-shadow:inset 3px 0 0 #16a34a}
 .doc .para.revstale{box-shadow:inset 3px 0 0 #b45309}
 /* 每段右上角的「已审阅」按钮：作者自己标这段看过（服务端 review.json）
@@ -175,7 +204,8 @@ kbd{font:11px/1 ui-monospace,monospace;padding:2px 4px;border:1px solid var(--li
 .focusbar .btn{height:32px;display:inline-flex;align-items:center;justify-content:center}
 #f-prev,#f-next{min-width:42px;padding:0;font:13px/1 system-ui,sans-serif;color:var(--dim)}
 .fdiv{width:1px;height:18px;background:var(--line);margin:0 4px}
-.fctx{display:flex;align-items:center;gap:4px;color:var(--dim);font-size:11px;cursor:pointer}
+.fctx{display:flex;align-items:center;gap:4px;color:var(--dim);font-size:11px;cursor:pointer;
+  white-space:nowrap;flex:0 0 auto}   /* 窄屏底栏不给换行，否则「带上下段」会竖排 */
 
 /* 图片与表格（v6） */
 .figbox{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
@@ -226,7 +256,7 @@ kbd{font:11px/1 ui-monospace,monospace;padding:2px 4px;border:1px solid var(--li
 .card.inline .icon{width:18px;height:18px;line-height:18px;font-size:calc(11px * var(--fs,1))}
 
 /* 底栏字号键：等宽，避免 A− / A＋ 抖动 */
-.fsbtn{min-width:34px;text-align:center;font-family:system-ui,sans-serif}
+.fsbtn{min-width:34px;text-align:center;font-family:system-ui,sans-serif;white-space:nowrap}
 /* 底栏「已审阅」：状态色与段落审阅一致 */
 #f-done{min-width:96px;text-align:center;font-family:system-ui,sans-serif}
 #f-done.on{color:#15803d;border-color:#16a34a;background:color-mix(in srgb,#16a34a 12%,transparent)}

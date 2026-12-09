@@ -11,7 +11,8 @@
   4. 段落审阅标记：/api/doc 的 review 字段与 totals.reviewed 一致（v7.4）
   5. 计数口径：totals.open/done 按「有没有 reply」算（v7.24）
   6. （可选）装了 playwright + chromium 时，检查行内卡片不高于锚点、每段有「已审阅」按钮、
-     卡片只剩编辑/删除、无残留 **（v7.24）
+     卡片只剩编辑/删除、无残留 **（v7.24）；有轮次时最新改动带 .hl.new、旧轮带 .hl.old、
+     统计行有「第 N 轮」图例（v7.25）
 退出码 0 = 全部通过。
 """
 import json
@@ -91,6 +92,13 @@ def main(argv):
         print("所有段落都已标过，跳过 review 写接口检查")
 
     try:
+        def _r(v):                     # round 可能是字符串，比大小前统一成数字
+            try:
+                return float(v) if v not in (None, "") else 0.0
+            except (TypeError, ValueError):
+                return 0.0
+        max_round = max([_r(n.get("round")) for n in doc.get("notes", [])]
+                        + [_r(c.get("round")) for c in doc.get("changes", [])] + [0.0])
         from playwright.sync_api import sync_playwright
     except ImportError:
         print("跳过版式检查（未装 playwright）")
@@ -127,6 +135,10 @@ def main(argv):
                               revbtns:document.querySelectorAll('#doc .revbtn').length,
                               statusbtns:document.querySelectorAll('[data-a="done"]').length,
                               chips:[...document.querySelectorAll('#filters .chip')].map(b=>b.textContent.trim()),
+                              newm:document.querySelectorAll('mark.hl.new').length,
+                              oldm:document.querySelectorAll('mark.hl.old').length,
+                              legend:document.querySelector('#mapinfo .legend')?.textContent.trim()||'',
+                              dots:document.querySelectorAll('#map .cell.newr').length,
                               stars:doc?((doc.textContent.match(/\\*\\*/g)||[]).length):-1};
                     }""")
                     print(f"版式：卡片 {r['n']}　越位 {r['mis']}　避让下移 {r['pushed']}　重叠 {r['ov']}"
@@ -144,6 +156,17 @@ def main(argv):
                         problems.append(f"筛选文案不是「未回复／全部／已回复／失效」：{r['chips']}")
                     if r["stars"]:
                         problems.append("正文残留 markdown 粗体标记 **")
+                    # 轮次分层（v7.25）：有 round 数据就必须能分出「最新 vs 旧」
+                    if max_round:
+                        print(f"轮次：最新 {r['newm']} 处 / 旧 {r['oldm']} 处"
+                              f"　地图橙点 {r['dots']} 段　图例「{r['legend']}」")
+                        if not r["legend"] or f"第 {max_round:g} 轮" not in r["legend"]:
+                            problems.append(f"统计行缺少「第 {max_round:g} 轮」轮次图例：{r['legend']!r}")
+                        # 逐段模式下当前段可能本来就没有改动，0 处不算错，只在打印里看
+                        if r["newm"] + r["oldm"] == 0:
+                            print("（当前段没有改动标记，逐段模式下属正常）")
+                    else:
+                        print("轮次：数据里没有 round，跳过分层检查")
                     if r["focus"]:
                         if not 1 <= r["paras"] <= 3:
                             problems.append(f"逐段模式渲染了 {r['paras']} 段（应为 1，带上下文时最多 3）")
