@@ -139,6 +139,8 @@ def main(argv):
                               oldm:document.querySelectorAll('mark.hl.old').length,
                               legend:document.querySelector('#mapinfo .legend')?.textContent.trim()||'',
                               dots:document.querySelectorAll('#map .cell.newr').length,
+                              lb:!!document.querySelector('#lb'),
+                              zoom:document.querySelectorAll('.figbtn.zoom').length,
                               stars:doc?((doc.textContent.match(/\\*\\*/g)||[]).length):-1};
                     }""")
                     print(f"版式：卡片 {r['n']}　越位 {r['mis']}　避让下移 {r['pushed']}　重叠 {r['ov']}"
@@ -156,6 +158,12 @@ def main(argv):
                         problems.append(f"筛选文案不是「未回复／全部／已回复／失效」：{r['chips']}")
                     if r["stars"]:
                         problems.append("正文残留 markdown 粗体标记 **")
+                    # 图片灯箱（v7.26）
+                    if not r["lb"]:
+                        problems.append("页面缺少图片灯箱容器 #lb")
+                    figs = sum(1 for p in paras if p.get("media"))
+                    if figs and r["zoom"] != figs and not r["focus"]:
+                        problems.append(f"「放大看」按钮数 {r['zoom']} ≠ 图片段数 {figs}")
                     # 轮次分层（v7.25）：有 round 数据就必须能分出「最新 vs 旧」
                     if max_round:
                         print(f"轮次：最新 {r['newm']} 处 / 旧 {r['oldm']} 处"

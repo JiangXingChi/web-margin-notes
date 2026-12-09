@@ -410,6 +410,36 @@ function mathBox(text) {
   return box;
 }
 
+/* 图片放大看（v7.26）：页面里图片是缩略的，8k 图看不清细节；
+   灯箱全屏显示，点图切换「适应窗口／原始大小」，Esc 关闭。 */
+function openLightbox(src, alt, paraNo) {
+  const lb = $("#lb");
+  if (!lb) return;
+  const img = $("#lb-img");
+  img.src = src;
+  img.alt = alt || "";
+  img.className = "fit";
+  img.title = paraNo ? `P${paraNo}　点击切换大小` : "点击切换大小";
+  lb.hidden = false;
+  document.body.classList.add("lb-open");
+}
+function closeLightbox() {
+  const lb = $("#lb");
+  if (lb) lb.hidden = true;
+  const img = $("#lb-img");
+  if (img) img.removeAttribute("src");
+  document.body.classList.remove("lb-open");
+}
+function initLightbox() {
+  const lb = $("#lb");
+  if (!lb) return;
+  lb.addEventListener("click", (e) => {
+    if (e.target.id !== "lb-img") return closeLightbox();   // 点背景关
+    e.target.classList.toggle("fit");                        // 点图切大小
+    e.target.classList.toggle("full");
+  });
+}
+
 /* ------------------------------------------------------------ 渲染正文 */
 function renderRich(text, bold, marks) {
   const cuts = new Set([0, text.length]);
@@ -578,7 +608,23 @@ function renderDoc() {
       btn.className = "figbtn";
       btn.textContent = cnt ? `图意见 ${cnt} 条｜再加` : "＋ 图意见";
       btn.onclick = (e) => { e.stopPropagation(); openComposer({ para: p.i, quote: "", prefix: "", suffix: "", offset: 0 }); };
-      box.appendChild(btn);
+      const figrow = document.createElement("div");
+      figrow.className = "figrow";
+      figrow.appendChild(btn);
+      box.appendChild(figrow);
+      if (p.media[0]) {                     // 放大看（v7.26）：不影响「点图提意见」
+        const zb = document.createElement("button");
+        zb.className = "figbtn zoom";
+        zb.textContent = "⤢ 放大看";
+        zb.title = "全屏查看这张图（Esc 关闭）";
+        zb.onclick = (e) => {
+          e.stopPropagation();
+          const m = p.media[0];
+          openLightbox(m.external ? m.src
+            : "/media/" + m.src.split("/").map(encodeURIComponent).join("/"), m.alt, p.i);
+        };
+        figrow.appendChild(zb);
+      }
       if (!isCur) box.onclick = () => gotoPara(p.i);
       tx.appendChild(box);
       el.append(tx);
@@ -1136,3 +1182,9 @@ document.fonts?.ready.then(() => layoutCards());
 syncStickyTop();
 new ResizeObserver(syncStickyTop).observe(document.querySelector(".topbar"));
 reload().catch((e) => toast("加载失败：" + e.message, 6000));
+
+/* Esc 关闭灯箱（v7.26） */
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("#lb")?.hidden) { e.preventDefault(); closeLightbox(); }
+});
+initLightbox();

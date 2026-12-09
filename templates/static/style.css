@@ -205,8 +205,21 @@ kbd{font:11px/1 ui-monospace,monospace;padding:2px 4px;border:1px solid var(--li
 
 /* 图片与表格（v6） */
 .figbox{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+/* 图片灯箱（v7.26）：全屏看细节，点图切「适应窗口／原始大小」 */
+.lb{position:fixed;inset:0;z-index:200;background:rgba(10,12,16,.92);
+  display:flex;align-items:center;justify-content:center;overflow:auto;padding:24px 16px 56px}
+.lb[hidden]{display:none}
+.lb img{display:block;cursor:zoom-out;box-shadow:0 8px 40px rgba(0,0,0,.5);background:#fff}
+.lb img.fit{max-width:100%;max-height:calc(100vh - 90px);cursor:zoom-in}
+.lb img.full{max-width:none;max-height:none;cursor:zoom-out}
+.lb-hint{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);
+  color:#e8e6e3;background:rgba(0,0,0,.55);border-radius:999px;padding:4px 14px;
+  font:12px/1.6 system-ui,sans-serif;white-space:nowrap}
+body.lb-open{overflow:hidden}
 .figbox img.fig{max-width:100%;max-height:70vh;border:1px solid var(--line);border-radius:6px;
   cursor:zoom-in;background:#fff}
+.figrow{display:flex;gap:8px;flex-wrap:wrap}
+.figbtn.zoom{color:var(--dim)}
 .figbtn{font:11px system-ui,sans-serif;color:var(--dim);background:transparent;border:1px dashed var(--line);
   border-radius:999px;padding:2px 10px;cursor:pointer}
 .figbtn:hover{color:var(--accent);border-color:var(--accent)}
