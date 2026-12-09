@@ -34,6 +34,16 @@ cd ~/my-review && bash start.sh
 
 需要 Python 3 与 Flask（`pip install flask`）。`scaffold.sh` 只复制 `templates/`，不会覆盖已存在的目录。
 
+**已有实例想拿新功能**（实例是模板的静态快照，不随 skill 升级自动更新）：
+
+```bash
+# 看是否落后（落后退出码 2）
+bash scripts/upgrade.sh ~/my-review --check
+# 升级：只换 app.py / static/ / start.sh，data/ 与 export/ 原样保留，并先备份 data/
+bash scripts/upgrade.sh ~/my-review
+# 之后按该实例端口重启服务，再跑 verify.py
+```
+
 ## Use as an agent skill
 
 `SKILL.md` 是给 AI 代理人看的操作手册（Pi / Claude Code 等支持 SKILL.md 的运行时可直接加载）。它写明：
@@ -118,6 +128,7 @@ templates/
 └── data/config.json    manuscript / port / app_title / ref_head
 scripts/
 ├── scaffold.sh         新建实例
+├── upgrade.sh          检查/升级已有实例（--check；只换前台，data/ 保留并备份）
 ├── read_notes.py       notes.json → 改稿清单（--all / --json）
 └── verify.py           验收：API + 锚点 + totals 口径 + 段内审阅按钮 + 无残留 **
 examples/demo.md        演示用文稿
@@ -137,6 +148,7 @@ examples/demo.md        演示用文稿
 
 ## Version notes
 
+- **v7.27** — 实例可升级：新增 `scripts/upgrade.sh`（`--check` 比对 `app.py`+`start.sh`+`static/` 指纹，`--check` 落后退出码 2；升级只替换前台文件，`data/`（notes/config/review/changes）与 `export/` 保留，并先备份到实例根 `_data_backup_<时间戳>/`，升级前校验 notes.json 可解析且每条有 quote）。起因：`scaffold.sh` 是模板的**静态快照**，实例不会随 skill 升级而更新（「已审阅」按钮 v7.4、「轮次分层」v7.25 都不会进入旧实例），旧实例会静默停在旧版；`SKILL.md` 的 Procedure 步骤 2 与「版本与升级」章节已写入「已有实例先 `--check`」。
 - **v7.26** — 图片可放大看：图片段新增「⤢ 放大看」，全屏灯箱显示原图，点图在「适应窗口／原始大小」之间切换，`Esc` 或点背景关闭；不改动「点图提意见」的原有交互。
 - **v7.25** — 轮次分层：正文改动按 `round` 分两档上色，**最新一轮＝橙底＋橙红粗下划线＋加粗**，**更早轮次＝灰细下划线无底色**（v7.19 的「只标最新一轮」其实没做到，这次补齐）；`changeLine` 最新的改动行排在最上并加「最新」徽章；统计行加「第 N 轮」图例；段落地图给最新一轮改过的段加 title 提示；批注卡头部加「第 N 轮」徽章，最新轮卡片不淡化。口径与配套：`/api/doc` 每条批注带 `is_latest`，后端 `latest_round()` 把 `notes.json` 与 `changes.json` 一起算（旧版只算批注）；`round` 允许是字符串，前后端都先数值化；配色改用 CSS 变量，暗色模式可读；`read_notes.py` 与 `export/意见清单.md` 都标出「第 N 轮」；段落内联卡片这条渲染路径也带上 `round`（否则标回蓝色）；顺手修暗色下 `.para.revised` 用死白底、窄屏底栏「带上下段」与 `A＋` 竖排折行。
 - **v7.24** — 批注去掉「已处理」状态：卡片只留 ✎ 编辑 / × 删除，页面按「有没有 `reply`」判断已回复（`totals.open/done`、高亮、导出同口径）；筛选改为 `未回复／全部／已回复／失效`；每段右上角新增「☐ 已审阅」（与底栏共用 `toggleReview`，float 定位不压字）。
