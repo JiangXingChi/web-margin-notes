@@ -4,7 +4,7 @@
 
 Word-style margin comments for any Markdown draft — as a local web page an author can annotate, and a JSON file an AI agent can read and act on.
 
-作者在网页上对着稿子划词写意见（像 Word 的边注）；代理人直接读同一份 `notes.json`，按条改稿、回写状态。Flask + 原生 JS，**无 npm、无构建、无云端依赖**。
+作者在网页上对着稿子划词写意见（像 Word 的边注）；代理人直接读同一份 `notes.json`，按条改稿、回写回复。Flask + 原生 JS，**无 npm、无构建、无云端依赖**。
 
 ![逐段模式](docs/screenshot-focus.png)
 
@@ -14,8 +14,8 @@ Word-style margin comments for any Markdown draft — as a local web page an aut
 
 - 划词批注，卡片就地插在被批注的那一句下面（v7 起不再占右侧边注列）；
 - 默认**逐段模式**：一屏只有当前段和它自己的批注，`j`/`k` 翻段；
-- 段落地图：橙=有批注、灰=已读、深绿=已审、绿=已改，点格跳段；
-- 高亮配色：橙黄=待处理，浅绿=已改（与段落地图一致，便于区分本轮新批注与上轮改动）；
+- 段落地图：橙=有批注、灰=已读、深绿=已审阅、青=已回复，点格跳段；
+- 高亮配色：暖黄=未回复，浅蓝=已回复（与段落地图一致，便于区分本轮新批注与上轮改动）；
 - 行内 `$…$` 与整段 `$$…$$` 都用本地 KaTeX 渲染（带 `\tag` 编号），离线可用；
 - 批注锚定用 `quote + prefix + suffix + 段号`，**改稿后仍能定位**（exact → relocated → fuzzy → orphan 四级回退）；
 - 代理人改完写一句"改法"，页面绿框显示，回看即知改动落在哪。
@@ -41,7 +41,7 @@ cd ~/my-review && bash start.sh
 - 怎么用一个命令起实例、怎么验收；
 - 作者的操作与快捷键；
 - `notes.json` 的数据契约；
-- 代理人改稿的回环：读 `status=open` → 改 md → 重建产物 → 置 `done` 并写 `reply`。
+- 代理人改稿的回环：读「还没回复」的批注 → 改 md → 重建产物 → 写 `reply`（页面据此显示已回复，`status` 只是兼容记号）。
 
 不想用 skill 也行：`templates/` 就是完整可运行的项目，`cp -r` 出去即可。
 
@@ -55,15 +55,15 @@ cd ~/my-review && bash start.sh
 | `j` / `k` / `↑↓` | 逐段模式翻段 |
 | `n` / `p` | 下/上一条批注 |
 | `f` | 切换 逐段 ↔ 全文 |
-| 打开页面 | 自动跳到第一个没审完的段（已审段不再翻） |
-| `m` / 底栏「☐ 审完本段」 | 点一下 `☐ 审完本段`→`☑ 已审`（绿），记进 `review.json`，下次打开可跳过（再按撤销）；正文改过显示 `↻ 本节改过，重标审完` |
-| `u` | 跳到第一个没审完的段（底栏同名按钮已撤，只留快捷键） |
-| `✓` / `✎` / `×` | 标记已处理 / 编辑 / 删除 |
+| 打开页面 | 自动跳到第一个未审阅的段（已审阅段不再翻） |
+| 每段右上角「☐ 已审阅」/ `m` / 底栏同名按钮 | 点一下变绿 `☑ 已审阅`，记进服务端 `review.json`，下次打开可跳过（再点撤销）；正文改过显示 `↻ 重标审阅` |
+| `u` | 跳到第一个未审阅的段（只留快捷键） |
+| `✎` / `×` | 编辑 / 删除（v7.24 起没有「标记已处理」，改没改由代理的回复体现） |
 | 「导出清单」 | 写 `export/意见清单.md` |
 | 「复制全部」 | 全部意见复制到剪贴板 |
 | `A−` / `A＋` | 底栏调字号，5% 一档，正文与批注卡同比放缩（记 localStorage） |
-| 黄底段落 | 已按批注改过、还没点「审完本段」的段（地图cell同色）；审完转绿 |
-| 正文底色 | 待处理批注所指文字＝暖黄块＋橙下缘；已改（`done`）所指文字＝浅青块＋青下缘。未标审完的段里青块始终显示，方便回看改过的句子 |
+| 黄底段落 | 已按批注改过、还没标「已审阅」的段（地图 cell 同色）；标了审阅转绿 |
+| 正文底色 | 未回复批注所指文字＝暖黄块＋橙下缘；已回复所指文字＝浅蓝块＋蓝下缘。未标审阅的段里蓝块始终显示，方便回看改过的句子 |
 
 ## Data contract
 
@@ -80,10 +80,10 @@ cd ~/my-review && bash start.sh
 ```
 
 - `para` 从 1 起，`0` = 全文意见；`quote` 为空串表示整段/全文意见。
-- `status`：`open` / `done`；`reply`：代理人写的改法；`doneAt`：完成时间。
+- `status`：`open` / `done`（v7.24 起页面不再显示、也不再切换）；`reply`：代理人写的改法，**页面只看它**；`doneAt`：完成时间。
 - 读接口返回重定位后的副本：`para_anchor` / `quote_anchor` / `offset` / `anchor`（`exact` / `relocated` / `fuzzy` / `orphan`）。
 
-段落审核（v7.4）：作者手动标「这段审完了」，与批注、浏览器本地「已读」都无关：
+段落审阅（v7.4）：作者手动标「这段已看过」，与批注、浏览器本地「已读」都无关：
 
 ```json
 {"doc": "…/chapter1.md", "paras": {"12": {"hash": "ab12cd34", "at": "2026-11-12T15:13:51"}}}
@@ -99,8 +99,8 @@ cd ~/my-review && bash start.sh
 | GET | `/api/notes` | 全部批注 |
 | POST | `/api/notes` | 新建；带 `id` 则更新 |
 | DELETE | `/api/notes/<id>` | 删除 |
-| POST | `/api/notes/<id>/status` | `{"status":"done","reply":"…"}` |
-| POST | `/api/review/<para>` | `{"done":true\|false}`，标记/撤销"这段改完了" |
+| POST | `/api/notes/<id>/status` | 代理回帖：`{"status":"done","reply":"…","changed":"…","round":12}` |
+| POST | `/api/review/<para>` | `{"done":true\|false}`，标记/撤销「这段已审阅」 |
 | POST | `/api/export` | 写 `export/意见清单.md` |
 | GET | `/api/health` | 探活 |
 
@@ -117,7 +117,7 @@ templates/
 scripts/
 ├── scaffold.sh         新建实例
 ├── read_notes.py       notes.json → 改稿清单（--all / --json）
-└── verify.py           验收：API + 锚点 + 边注对齐 + 无残留 **
+└── verify.py           验收：API + 锚点 + totals 口径 + 段内审阅按钮 + 无残留 **
 examples/demo.md        演示用文稿
 ```
 
@@ -126,14 +126,16 @@ examples/demo.md        演示用文稿
 同类项目不少（`markupmarkdown`、`mdopen`、`md-review`、`plannotator`、`doc-review-skill`、`glossmd` 等），本项目的取舍是：
 
 - **零构建**：没有 npm/bun/vite，也没有云端账号；
-- **单一真源**：人和代理读同一个 JSON，代理可直接改 `status` 闭环，不靠剪贴板中转；
+- **单一真源**：人和代理读同一个 JSON，代理写好 `reply` 闭环（页面按 reply 判断已回复），不靠剪贴板中转；
 - **改稿后仍能定位**：四级锚点回退；多数同类按行号或内容哈希，改一次就全部失效；
 - **三粒度**：选区／整段／全文；
-- **段落级审完标记**：作者标过的段落服务端记住，下次打开可跳过；正文改过自动转"过期"。
+- **段落级审阅标记**：作者标过的段落服务端记住，下次打开可跳过；正文改过自动转「过期」。
 
 没做：回复线程、多人协作、track changes、导出 docx、MCP。
 
 ## Version notes
+
+- **v7.24** — 批注去掉「已处理」状态：卡片只留 ✎ 编辑 / × 删除，页面按「有没有 `reply`」判断已回复（`totals.open/done`、高亮、导出同口径）；筛选改为 `未回复／全部／已回复／失效`；每段右上角新增「☐ 已审阅」（与底栏共用 `toggleReview`，float 定位不压字）。
 
 - **v7.9** — 行内公式与卡片引文也走 KaTeX；选区偏移用 `indexOf` 回退。
 - **v7.8** — 行间公式用 KaTeX 渲染（vendored，离线可用），公式段只支持整段意见。

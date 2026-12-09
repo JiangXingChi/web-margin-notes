@@ -71,6 +71,15 @@ def now():
     return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
 
+def is_fixed(n):
+    """批注是否已被代理回过。
+
+    v7.24 起页面上没有「标记已处理」，一律按 reply 判断；
+    status 只留作代理侧的写入记号，别再拿它算统计/着色/导出。
+    """
+    return bool((n.get("reply") or "").strip())
+
+
 def load_changes():
     """无批注的改动记录：[{id, para, before, after, round, why, at}]。
 
@@ -308,7 +317,7 @@ def decorate(doc, data):
     rounds = []
     for n in data.get("notes", []):
         r = n.get("round")
-        if n.get("status") == "done" and r not in (None, ""):
+        if is_fixed(n) and r not in (None, ""):
             try:
                 rounds.append(float(r))
             except (TypeError, ValueError):
@@ -328,7 +337,7 @@ def decorate(doc, data):
             nr = float(n.get("round")) if n.get("round") not in (None, "") else None
         except (TypeError, ValueError):
             nr = None
-        n["hl"] = (n.get("status") == "done"
+        n["hl"] = (is_fixed(n)
                    and (latest_round is None or nr == latest_round))
         text = paras[para - 1]["text"] if 1 <= para <= len(paras) else ""
         n["para_head"] = text[:16]
@@ -400,8 +409,9 @@ def api_doc():
     doc["totals"] = {
         "chars": sum(p["chars"] for p in doc["paras"]),
         "paras": len(doc["paras"]),
-        "open": sum(1 for n in notes if n["status"] == "open" and n["anchor"] != "orphan"),
-        "done": sum(1 for n in notes if n["status"] == "done"),
+        # open/done 按「有没有 reply」算（不是 status），与页面统计一致
+        "open": sum(1 for n in notes if not is_fixed(n) and n["anchor"] != "orphan"),
+        "done": sum(1 for n in notes if is_fixed(n)),
         "orphan": sum(1 for n in notes if n["anchor"] == "orphan"),
         "reviewed": reviewed,
         "reviewed_stale": stale,
@@ -503,6 +513,11 @@ def api_delete(nid):
 
 @app.post("/api/notes/<nid>/status")
 def api_status(nid):
+    """代理人回帖：置 status=done 并写 reply/changed/round。
+
+    页面不再有「标记已处理」按钮（v7.24），前端一律按 reply 是否为空判断已回复；
+    status 保留只为兼容旧数据与导出脚本。
+    """
     body = request.get_json(force=True) or {}
     status = body.get("status", "open")
     if status not in ("open", "done"):
@@ -535,7 +550,7 @@ def api_status(nid):
 
 @app.post("/api/review/<int:n>")
 def api_review(n):
-    """段落级审核标记：作者手动标"这段改完了"，下次打开据此跳过。"""
+    """段落级审阅标记：作者手动标「这段已看过」，下次打开据此跳过。"""
     body = request.get_json(force=True) or {}
     doc = parse_doc()
     para = next((p for p in doc["paras"] if p["i"] == n), None)
@@ -559,7 +574,9 @@ def api_export():
     notes = decorate(doc, load_notes())
     os.makedirs(EXPORT, exist_ok=True)
     path = os.path.join(EXPORT, "意见清单.md")
-    opened = [n for n in notes if n["status"] == "open"]
+    replied = sum(1 for n in notes if is_fixed(n))
+    unreplied = sum(1 for n in notes if not is_fixed(n) and n["anchor"] != "orphan")
+    orphaned = sum(1 for n in notes if n["anchor"] == "orphan")
     rev_raw = load_review(doc["path"])["paras"]
     reviewed = [p["i"] for p in doc["paras"]
                 if str(p["i"]) in rev_raw and rev_raw[str(p["i"])].get("hash") == p["phash"]]
@@ -568,8 +585,9 @@ def api_export():
         f"# {cfg.get('app_title', '初稿批注')}清单",
         "",
         f"文档：`{doc['path']}`（{sum(p['chars'] for p in doc['paras'])} 字，{len(doc['paras'])} 段，hash {doc['hash']}）",
-        f"导出：{datetime.now().strftime('%Y-%m-%d %H:%M')}　待处理 {len(opened)} 条／已处理 {len(notes) - len(opened)} 条",
-        f"段落：已审 {len(reviewed)}／{len(doc['paras'])}　未审 {len(pending)}",
+        f"导出：{datetime.now().strftime('%Y-%m-%d %H:%M')}　未回复 {unreplied} 条／已回复 {replied} 条"
+        + (f"／失效 {orphaned} 条" if orphaned else ""),
+        f"段落：已审阅 {len(reviewed)}／{len(doc['paras'])}　未审阅 {len(pending)}",
         "",
     ]
     if pending:
@@ -581,7 +599,7 @@ def api_export():
             spans.append(f"{start}—{prev}" if prev > start else f"{start}")
             start = prev = x
         spans.append(f"{start}—{prev}" if prev > start else f"{start}")
-        lines += ["## 未审段落", "", "、".join(spans), ""]
+        lines += ["## 未审阅段落", "", "、".join(spans), ""]
     cur = None
     for n in notes:
         key = n["para_anchor"]
@@ -590,7 +608,7 @@ def api_export():
             lines.append(f"## {'全文意见' if key == 0 else f'P{key}　{head}…'}")
             lines.append("")
             cur = key
-        flag = "" if n["status"] == "open" else "（已处理）"
+        flag = "（已回复）" if is_fixed(n) else ""
         tags = "·".join(n.get("tags") or []) or "—"
         lines.append(f"- **{n['id']}** ［{tags}］{flag}")
         if n["quote_anchor"]:

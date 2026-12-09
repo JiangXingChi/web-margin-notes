@@ -4,7 +4,8 @@
 用法：
   python3 read_notes.py <notes.json> [--all] [--json]
 
-默认只输出 status=open 的条目，按段落号排序；--all 含已处理；--json 原样输出。
+默认只输出「还没回复」的条目（v7.24 起按 reply 是否为空判断，不再看 status），
+按段落号排序；--all 含已回复；--json 原样输出。
 """
 import json
 import sys
@@ -18,7 +19,10 @@ def main(argv):
     raw = "--json" in argv
 
     data = json.load(open(path, encoding="utf-8"))
-    notes = [n for n in data.get("notes", []) if not only_open or n.get("status") == "open"]
+    def unreplied(n):
+        return not (n.get("reply") or "").strip()
+
+    notes = [n for n in data.get("notes", []) if not only_open or unreplied(n)]
     notes.sort(key=lambda n: (n.get("para") or 0, n.get("offset") or 0))
 
     if raw:
@@ -33,10 +37,14 @@ def main(argv):
             print(f"## {'全文' if para == 0 else 'P%d' % para}\n")
             cur = para
         tags = "·".join(n.get("tags") or []) or "—"
-        print(f"- **{n.get('id')}** ［{tags}］")
+        flag = "（已回复）" if (n.get("reply") or "").strip() else ""
+        print(f"- **{n.get('id')}** ［{tags}］{flag}")
         if n.get("quote"):
             print(f"  > 「{n['quote']}」")
-        print(f"  {n.get('text', '').strip()}\n")
+        print(f"  {n.get('text', '').strip()}")
+        if (n.get("reply") or "").strip():
+            print(f"  改：{n['reply'].strip()}")
+        print()
     return 0
 
 if __name__ == "__main__":

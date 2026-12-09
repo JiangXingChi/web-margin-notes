@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>批注</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/s/style.css?v=21">
+<link rel="stylesheet" href="/s/style.css?v=22">
 <link rel="stylesheet" href="/s/vendor/katex/katex.min.css">
 </head>
 <body>
@@ -16,9 +16,9 @@
   </div>
   <div class="tools">
     <div class="chips" id="filters">
-      <button class="chip on" data-f="open">待处理 <i id="c-open">0</i></button>
+      <button class="chip on" data-f="open">未回复 <i id="c-open">0</i></button>
       <button class="chip" data-f="all">全部 <i id="c-all">0</i></button>
-      <button class="chip" data-f="done">已处理 <i id="c-done">0</i></button>
+      <button class="chip" data-f="done">已回复 <i id="c-done">0</i></button>
       <button class="chip" data-f="orphan">失效 <i id="c-orphan">0</i></button>
     </div>
     <button class="btn" id="btn-mode" title="切换全文 / 逐段（f）">逐段</button>
@@ -41,7 +41,7 @@
   <button class="btn" id="f-prev" title="上一段（k / ↑）">◀</button>
   <span class="fpos" id="f-pos">P1 / 24</span>
   <button class="btn" id="f-next" title="下一段（j / ↓）">▶</button>
-  <button class="btn" id="f-done" title="把这一段标为审完，之后可跳过（m）">☐ 审完本段</button>
+  <button class="btn" id="f-done" title="标记这一段已看过（m）">☐ 已审阅</button>
   <span class="fdiv"></span>
   <button class="btn fsbtn" id="fs-minus" title="字号变小">A−</button>
   <button class="btn fsbtn" id="fs-plus" title="字号变大">A＋</button>
@@ -53,6 +53,6 @@
 
 <script src="/s/vendor/katex/katex.min.js"></script>
 <script src="/s/vendor/katex/contrib/auto-render.min.js"></script>
-<script src="/s/app.js?v=19"></script>
+<script src="/s/app.js?v=20"></script>
 </body>
 </html>

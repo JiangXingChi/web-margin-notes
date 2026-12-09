@@ -8,8 +8,10 @@
   1. /api/doc 可读，段落数 > 0，字数 > 0
   2. /api/notes 可读，字段齐全（id/para/status/text）
   3. 每条批注的锚点状态属于 exact/relocated/fuzzy/changed/orphan
-  4. 段落审核标记：/api/doc 的 review 字段与 totals.reviewed 一致（v7.4）
-  5. （可选）装了 playwright + chromium 时，检查边注与高亮对齐、无重叠
+  4. 段落审阅标记：/api/doc 的 review 字段与 totals.reviewed 一致（v7.4）
+  5. 计数口径：totals.open/done 按「有没有 reply」算（v7.24）
+  6. （可选）装了 playwright + chromium 时，检查行内卡片不高于锚点、每段有「已审阅」按钮、
+     卡片只剩编辑/删除、无残留 **（v7.24）
 退出码 0 = 全部通过。
 """
 import json
@@ -61,13 +63,21 @@ def main(argv):
     bad_state = [k for k, v in review.items() if v.get("state") not in ("done", "stale")]
     if bad_state:
         problems.append(f"段落审核状态异常：{bad_state}")
-    print(f"已审段 {reviewed}/{len(paras)}　过期 {doc.get('totals', {}).get('reviewed_stale', 0)}")
+    print(f"已审阅段 {reviewed}/{len(paras)}　过期 {doc.get('totals', {}).get('reviewed_stale', 0)}")
+
+    # 计数口径（v7.24）：页面只看 reply，totals 必须同口径
+    notes = doc.get("notes", [])
+    replied = sum(1 for n in notes if (n.get("reply") or "").strip())
+    if doc.get("totals", {}).get("done") != replied:
+        problems.append(f"totals.done={doc.get('totals', {}).get('done')} 与有 reply 的条数 {replied} 不一致")
+    unreplied = sum(1 for n in notes if not (n.get("reply") or "").strip() and n.get("anchor") != "orphan")
+    if doc.get("totals", {}).get("open") != unreplied:
+        problems.append(f"totals.open={doc.get('totals', {}).get('open')} 与未回复条数 {unreplied} 不一致")
 
     # 段落审核写接口往返：找一段还没标过的 → 标 → 读回 → 撤销（不动已有标记）
     free = [str(p["i"]) for p in paras if str(p["i"]) not in review]
     if free:
         last = free[-1]
-        prev = None
         try:
             post(f"{base}/api/review/{last}", {"done": True})
             after = get(base + "/api/doc")
@@ -98,7 +108,7 @@ def main(argv):
                     pg.goto(base + "/", wait_until="networkidle")
                     pg.wait_for_timeout(600)
                     r = pg.evaluate("""()=>{
-                      const cards=[...document.querySelectorAll('#margin .card[data-id]')].map(c=>{
+                      const cards=[...document.querySelectorAll('#doc .card.inline[data-id]')].map(c=>{
                         const m=document.querySelector(`mark[data-id="${c.dataset.id}"]`);
                         const who=c.querySelector('.who');
                         return {id:c.dataset.id, top:c.getBoundingClientRect().top,
@@ -110,16 +120,28 @@ def main(argv):
                       const mis=cards.filter(c=>c.mtop!==null && c.top < c.mtop-1).map(c=>c.id);
                       const pushed=cards.filter(c=>c.mtop!==null && c.top > c.mtop+1).length;
                       const doc=document.querySelector('#doc');
+                      const paras=[...document.querySelectorAll('#doc .para')];
                       return {focus:document.body.classList.contains('focus-mode'),
                               n:cards.length, ov, mis, pushed,
-                              paras:document.querySelectorAll('.para').length,
+                              paras:paras.length,
+                              revbtns:document.querySelectorAll('#doc .revbtn').length,
+                              statusbtns:document.querySelectorAll('[data-a="done"]').length,
+                              chips:[...document.querySelectorAll('#filters .chip')].map(b=>b.textContent.trim()),
                               stars:doc?((doc.textContent.match(/\\*\\*/g)||[]).length):-1};
                     }""")
-                    print(f"版式：卡片 {r['n']}　越位 {r['mis']}　避让下移 {r['pushed']}　重叠 {r['ov']}　残留 ** {r['stars']}")
+                    print(f"版式：卡片 {r['n']}　越位 {r['mis']}　避让下移 {r['pushed']}　重叠 {r['ov']}"
+                          f"　审阅按钮 {r['revbtns']}/{r['paras']}　残留 ** {r['stars']}")
                     if r["ov"]:
-                        problems.append(f"边注重叠 {r['ov']}")
+                        problems.append(f"卡片重叠 {r['ov']}")
                     if r["mis"]:
-                        problems.append(f"边注高于锚点 {r['mis']}")
+                        problems.append(f"卡片高于锚点 {r['mis']}")
+                    if r["revbtns"] != r["paras"]:
+                        problems.append(f"每段应有一个「已审阅」按钮：{r['revbtns']} 个 / {r['paras']} 段")
+                    if r["statusbtns"]:
+                        problems.append(f"页面上还有 {r['statusbtns']} 个「标记已处理」按钮（v7.24 已撤）")
+                    if not all("未回复" in c for c in r["chips"][:1]) or \
+                       not any("已回复" in c for c in r["chips"]):
+                        problems.append(f"筛选文案不是「未回复／全部／已回复／失效」：{r['chips']}")
                     if r["stars"]:
                         problems.append("正文残留 markdown 粗体标记 **")
                     if r["focus"]:

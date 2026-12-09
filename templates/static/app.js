@@ -17,7 +17,6 @@ const state = {
 };
 const TAGS = ["数字", "术语", "结构", "文字", "越界", "删"];
 const docEl = $("#doc");
-const marginEl = $("#margin");
 const pillEl = $("#pill");
 
 /* ------------------------------------------------------------ 已读 / 地图 */
@@ -44,6 +43,8 @@ function markRead(i, val = true) {
 }
 
 function isReviewed(i) { return state.review[i]?.state === "done"; }
+/* 批注不再有「已处理」状态：代理回过 reply 就算改过，卡片只留编辑/删除 */
+function isFixed(n) { return !!(n.reply && n.reply.trim()); }
 function firstUnreviewed(list) { return list.find((p) => !isReviewed(p.i)); }
 function isStale(i) { return state.review[i]?.state === "stale"; }
 
@@ -66,9 +67,13 @@ async function toggleReview(i) {
   if (el) {
     el.classList.toggle("rev", done);
     el.classList.toggle("revstale", !done && isStale(i));
+    // 标了审阅就不该再挂「已回复未审」的橙边；撤销时按本段批注重新判定
+    el.classList.toggle("revised",
+      !done && state.notes.some((n) => n.para_anchor === i && isFixed(n)));
   }
+  syncRevBtns(i);
   syncDoneBtn();
-  toast(done ? `P${i} 已审` : `P${i} 取消已审`);
+  toast(done ? `P${i} 已审阅` : `P${i} 取消已审阅`);
 }
 
 /* 全文模式没有"当前段"：取第一个还露在视口里的段（顶部对齐阅读位置） */
@@ -95,8 +100,28 @@ function syncDoneBtn() {
   const stale = i ? isStale(i) : false;
   b.classList.toggle("on", on);
   b.classList.toggle("stale", stale);
-  b.textContent = on ? "☑ 已审" : stale ? "↻ 本节改过，重标审完" : "☐ 审完本段";
-  b.title = on ? "再点一次撤销（m）" : "把这一段标为审完，之后可跳过（m）";
+  b.textContent = on ? "☑ 已审阅" : stale ? "↻ 本节改过，重标已审阅" : "☐ 已审阅";
+  b.title = on ? "再点一次撤销（m）" : "把这一段标为已审阅（m）";
+}
+
+/* 每段右上角的「已审阅」按钮：作者自己标这段看过（存服务端 review.json） */
+function revBtn(i) {
+  const b = document.createElement("button");
+  b.className = "revbtn";
+  b.dataset.rev = String(i);
+  paintRevBtn(b, i);
+  b.onclick = (e) => { e.stopPropagation(); toggleReview(i); };
+  return b;
+}
+function paintRevBtn(b, i) {
+  const on = isReviewed(i), stale = isStale(i);
+  b.classList.toggle("on", on);
+  b.classList.toggle("stale", !on && stale);
+  b.textContent = on ? "☑ 已审阅" : stale ? "↻ 重标审阅" : "☐ 已审阅";
+  b.title = on ? "再点一次撤销已审阅" : stale ? "正文改过，重新确认后标为已审阅" : "标记这一段已看过";
+}
+function syncRevBtns(i) {
+  $$(`.revbtn[data-rev="${i}"]`, docEl).forEach((b) => paintRevBtn(b, i));
 }
 
 function noteCount(i) {
@@ -110,7 +135,7 @@ function renderMap() {
   const cntBy = new Map(), fixedBy = new Set();
   for (const n of state.notes) {
     cntBy.set(n.para_anchor, (cntBy.get(n.para_anchor) || 0) + 1);
-    if (n.status === "done" && n.reply) fixedBy.add(n.para_anchor);
+    if (isFixed(n)) fixedBy.add(n.para_anchor);
   }
   for (const p of state.doc.paras) {
     const b = document.createElement("button");
@@ -118,7 +143,7 @@ function renderMap() {
     b.textContent = p.i;
     const cnt = cntBy.get(p.i) || 0;
     b.title = `P${p.i}　${p.text.slice(0, 24)}…` + (cnt ? `（${cnt} 条批注）` : "")
-      + (isReviewed(p.i) ? "　已审" : isStale(p.i) ? "　需重审" : "");
+      + (isReviewed(p.i) ? "　已审阅" : isStale(p.i) ? "　需重审" : "");
     if (cnt) b.classList.add("has");
     if (fixedBy.has(p.i)) b.classList.add("fixed");
     if (state.read.has(p.i)) b.classList.add("read");
@@ -131,18 +156,18 @@ function renderMap() {
   }
   const total = state.doc.paras.length;
   const read = state.doc.paras.filter((p) => state.read.has(p.i)).length;   // 段删掉后不虚增
-  const fixed = state.notes.filter((n) => n.status === "done" && n.reply).length;
-  const open = state.notes.filter((n) => n.status === "open" && n.anchor !== "orphan").length;
+  const fixed = state.notes.filter((n) => isFixed(n)).length;
+  const open = state.notes.filter((n) => !isFixed(n) && n.anchor !== "orphan").length;
   const orphan = state.notes.filter((n) => n.anchor === "orphan").length;
   const rev = state.doc.paras.filter((p) => isReviewed(p.i)).length;
   const stale = state.doc.paras.filter((p) => isStale(p.i)).length;
   // 统计行：两段进度与批注计数用竖线隔开，数字加粗，全宽一行放在地图下
   mapinfo.innerHTML =
     `<span>已读 <b>${read}/${total}</b></span>`
-    + `<span>已审 <b>${rev}/${total}</b>${stale ? `<span class="stale">（过期 ${stale}）</span>` : ""}</span>`
+    + `<span>已审阅 <b>${rev}/${total}</b>${stale ? `<span class="stale">（过期 ${stale}）</span>` : ""}</span>`
     + `<span class="sep"></span>`
-    + `<span>待处理 <b>${open}</b></span>`
-    + `<span>已改 <b>${fixed}</b></span>`
+    + `<span>未回复 <b>${open}</b></span>`
+    + `<span>已回复 <b>${fixed}</b></span>`
     + (orphan ? `<span>失效 <b>${orphan}</b></span>` : "");
 }
 
@@ -189,7 +214,7 @@ function setMode(mode) {
   if (mode === "focus") {
     const exists = state.doc.paras.some((p) => p.i === state.cur);
     if (!exists) {
-      // 优先落到第一个没标「已改」的段，其次才是未读段
+      // 优先落到第一个未标审阅的段，其次才是未读段
       const first = firstUnreviewed(state.doc.paras)
         || state.doc.paras.find((p) => !state.read.has(p.i));
       state.cur = first ? first.i : 1;
@@ -360,13 +385,13 @@ function renderRich(text, bold, marks) {
   return frag;
 }
 
-/* 高亮用的批注集合：当前筛选内的 + 「已改但这段还没审完」的。
+/* 高亮用的批注集合：当前筛选内的 + 「已回复但这段还没标审阅」的。
    后者不看筛选，保证作者总能顺着颜色找到刚改过的句子。 */
 function markNotes(p) {
   return state.notes.filter((n) => {
     if (n.para_anchor !== p.i || !n.quote_anchor || n.anchor === "orphan") return false;
     if (visible(n)) return true;
-    return n.status === "done" && n.hl && !isReviewed(p.i);
+    return isFixed(n) && n.hl && !isReviewed(p.i);
   });
 }
 
@@ -449,12 +474,12 @@ function renderDoc() {
       ? gotoPara(p.i)
       : openComposer({ para: p.i, quote: "", prefix: "", suffix: "", offset: 0 }));
     el.append(no);
+    el.append(revBtn(p.i));
 
     if (isReviewed(p.i)) el.classList.add("rev");
     else if (isStale(p.i)) el.classList.add("revstale");
-    // 已按批注改过、但作者还没点「审完」的段：黄底提示待复核
-    if (!isReviewed(p.i)
-        && state.notes.some((n) => n.para_anchor === p.i && n.status === "done" && n.reply)) {
+    // 已按批注改过、但作者还没标「已审阅」的段：黄底提示待复核
+    if (!isReviewed(p.i) && state.notes.some((n) => n.para_anchor === p.i && isFixed(n))) {
       el.classList.add("revised");
     }
 
@@ -536,7 +561,7 @@ function renderDoc() {
       // 作者才能顺着颜色回去复核；卡片仍只放当前筛选可见的条目。
       const marks = markNotes(p).map((n) => ({
         n, s: n.offset, e: n.offset + (n.quote_anchor || "").length,
-        id: n.id, anchor: n.anchor, status: n.status, text: n.text,
+        id: n.id, anchor: n.anchor, status: isFixed(n) ? "done" : "open", text: n.text,
       })).map((m) => ({ ...m, e: Math.min(m.e, p.text.length) }))
         .filter((m) => m.e > m.s && m.s >= 0)
         .concat(changeMarks(p));
@@ -598,8 +623,8 @@ function renderDoc() {
   if (state.mode === "focus" && !shownNotes) {
     const empty = document.createElement("div");
     empty.className = "card empty inline";
-    const why = state.filter === "open" ? "本段还没有待处理的批注"
-      : state.filter === "done" ? "本段没有已处理的批注"
+    const why = state.filter === "open" ? "本段还没有未回复的批注"
+      : state.filter === "done" ? "本段没有已回复的批注"
       : state.filter === "orphan" ? "本段没有失效的批注" : "本段还没有批注";
     empty.innerHTML = `<div class="body" style="color:var(--dim)">${why}。划词后按 <kbd>Ctrl+K</kbd> 或点「＋批注」。</div>`;
     docEl.appendChild(empty);
@@ -624,13 +649,13 @@ function renderDoc() {
 function visible(n) {
   if (state.filter === "all") return true;
   if (state.filter === "orphan") return n.anchor === "orphan";
-  if (state.filter === "done") return n.status === "done";
-  return n.status === "open" && n.anchor !== "orphan";
+  if (state.filter === "done") return isFixed(n);
+  return !isFixed(n) && n.anchor !== "orphan";
 }
 
 function cardEl(n) {
   const c = document.createElement("div");
-  c.className = "card" + (n.status === "done" ? " done" : "") + (n.anchor === "orphan" ? " orphan" : "");
+  c.className = "card" + (isFixed(n) ? " done" : "") + (n.anchor === "orphan" ? " orphan" : "");
   c.dataset.id = n.id;
   c.tabIndex = 0;
   const quote = n.quote_anchor || "";
@@ -640,7 +665,6 @@ function cardEl(n) {
       <span class="who">${head}</span>
       ${quote ? `<span>· 引文</span>` : `<span>· ${n.para_anchor ? "整段" : "全文"}</span>`}
       <span class="acts">
-        <button class="icon" data-a="done" title="标记已处理" aria-label="标记已处理">${n.status === "done" ? "↺" : "✓"}</button>
         <button class="icon" data-a="edit" title="编辑" aria-label="编辑">✎</button>
         <button class="icon" data-a="del" title="删除" aria-label="删除">×</button>
       </span>
@@ -648,14 +672,13 @@ function cardEl(n) {
     ${quote ? `<div class="quote">「<em>${esc(quoteLabel(quote))}</em>」</div>` : ""}
     ${n.anchor === "orphan" ? `<div class="orphan-note">⚠ 定位可能失效，请确认原文已改</div>` : ""}
     <div class="body">${esc(n.text)}</div>
-    ${n.status === "done" && n.reply ? `<div class="reply"><b>改：</b>${esc(n.reply)}</div>` : ""}
+    ${isFixed(n) ? `<div class="reply"><b>改：</b>${esc(n.reply)}</div>` : ""}
     ${(n.tags || []).length ? `<div class="tags">${n.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>` : ""}`;
   const qem = $(".quote em", c);
   if (qem) renderMathIn(qem);          // 引文里的 $…$ 也照常显示
 
   c.addEventListener("click", (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a;
-    if (a === "done") return setStatus(n);
     if (a === "edit")
       return openComposer(
         { para: n.para_anchor, quote: n.quote_anchor || "", prefix: n.prefix || "",
@@ -685,16 +708,6 @@ function focusCard(id) {
   $$(".card", docEl).forEach((c) => c.classList.toggle("on", c.dataset.id === id));
 }
 
-async function setStatus(n) {
-  try {
-    await api(`/api/notes/${n.id}/status`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status: n.status === "done" ? "open" : "done" }),
-    });
-    await reload();
-  } catch (err) { toast("操作失败：" + err.message, 4000); }
-}
 async function del(n) {
   if (!confirm("删除这条批注？")) return;
   try {
@@ -905,13 +918,13 @@ function jumpNextUnreviewed() {
   const start = currentPara();
   const next = list.find((p) => p.i > start && !isReviewed(p.i))
     || list.find((p) => !isReviewed(p.i));
-  if (!next) return toast("全部段落都已审完");
+  if (!next) return toast("全部段落都已审阅");
   if (state.mode !== "focus") setMode("focus");
   gotoPara(next.i);
 }
 function jumpNextNote(dir = 1) {
   const withNote = [...new Set(state.notes
-    .filter((n) => n.para_anchor > 0 && (state.filter !== "open" || n.status === "open"))
+    .filter((n) => n.para_anchor > 0 && visible(n))
     .map((n) => n.para_anchor))].sort((a, b) => a - b);
   if (!withNote.length) return toast("没有批注");
   const next = dir > 0
@@ -950,7 +963,7 @@ $("#btn-copy").onclick = async () => {
       lines.push(`## ${k ? `P${k} ${n.para_head}…` : "全文"}`, "");
       cur = k;
     }
-    lines.push(`- [${(n.tags || []).join("·") || "—"}]${n.status === "done" ? "（已处理）" : ""}`);
+    lines.push(`- [${(n.tags || []).join("·") || "—"}]${isFixed(n) ? "（已回复）" : ""}`);
     if (n.quote_anchor) lines.push(`  > 「${n.quote_anchor.replace(/\n/g, " ")}」`);
     if (n.anchor === "orphan") lines.push("  > ⚠ 定位可能失效");
     lines.push(`  ${n.text}`, "");
@@ -1013,6 +1026,7 @@ async function reload() {
   document.title = `${d.app_title} · ${d.title}`;
   $("#doc-title").textContent = `${d.app_title} · ${d.title}`;
   $("#doc-meta").textContent = `${d.totals.chars} 字 · ${d.totals.paras} 段 · ${d.hash} · ${d.mtime}`;
+  // 计数用服务端 totals（v7.24 起后端也按「有没有 reply」算，单一真源）
   $("#c-open").textContent = d.totals.open;
   $("#c-all").textContent = d.notes.length;
   $("#c-done").textContent = d.totals.done;
@@ -1020,14 +1034,14 @@ async function reload() {
   loadRead();
   state.mode = localStorage.getItem("wmn:mode") === "all" ? "all" : "focus";
   if (state.mode === "focus" && firstLoad) {
-    // 打开页面自动跳过已标「已改」的段，落在第一个待审段
+    // 打开页面自动跳过已标审阅的段，落在第一个未审阅段
     const first = firstUnreviewed(d.paras)
       || d.paras.find((p) => !state.read.has(p.i)) || d.paras[0];
     state.cur = first ? first.i : 1;
     const skipped = d.paras.filter((p) => isReviewed(p.i)).length;
     if (skipped) {
       const at = state.cur;
-      setTimeout(() => toast(`已跳过 ${skipped} 段已审，从 P${at} 继续`), 400);
+      setTimeout(() => toast(`已跳过 ${skipped} 段已审阅，从 P${at} 继续`), 400);
     }
   }
   if (!d.paras.length) {
